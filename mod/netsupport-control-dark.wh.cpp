@@ -2,7 +2,7 @@
 // @id              netsupport-control-dark
 // @name            NetSupport Control Dark Mode
 // @description     Тёмная тема для NetSupport Manager Control (PCICTLUI.EXE)
-// @version         1.6
+// @version         1.7
 // @author          LukaManstein
 // @include         PCICTLUI.EXE
 // @compilerOptions -luxtheme -ldwmapi -lcomctl32 -lgdi32
@@ -222,8 +222,12 @@ static COLORREF FromHsl(double h, double s, double l) {
     return RGB((int)(r * 255 + 0.5), (int)(g * 255 + 0.5), (int)(b * 255 + 0.5));
 }
 
+// PALETTERGB (0x02RRGGBB) — тот же цвет, просто с флагом палитры: снимаем флаг
+static inline COLORREF PlainRgb(COLORREF c) { return (c >> 24) == 0x02 ? (c & 0xFFFFFF) : c; }
+
 // Фон: светлое → тёмное (белый ≈ #1a1a1a)
 static COLORREF MapBg(COLORREF c) {
+    c = PlainRgb(c);
     if (!g_active || !g_remap || (c & 0xFF000000)) return c;  // CLR_NONE, палитровые цвета и т.п.
     double h, s, l;
     ToHsl(c, h, s, l);
@@ -233,6 +237,7 @@ static COLORREF MapBg(COLORREF c) {
 
 // Текст: тёмное → светлое (чёрный ≈ #ebebeb)
 static COLORREF MapText(COLORREF c) {
+    c = PlainRgb(c);
     if (!g_active || !g_remap || (c & 0xFF000000)) return c;
     double h, s, l;
     ToHsl(c, h, s, l);
@@ -242,6 +247,7 @@ static COLORREF MapText(COLORREF c) {
 
 // Линии и рамки: светлые → неяркий серый, тёмные → светлые
 static COLORREF MapLine(COLORREF c) {
+    c = PlainRgb(c);
     if (!g_active || !g_remap || (c & 0xFF000000)) return c;
     double h, s, l;
     ToHsl(c, h, s, l);
@@ -389,6 +395,20 @@ static TextOutA_t TextOutA_Original;
 BOOL WINAPI TextOutA_Hook(HDC dc, int x, int y, LPCSTR s, int n) {
     ScopedTextColors sc(dc);
     return TextOutA_Original(dc, x, y, s, n);
+}
+
+using DrawTextW_t = int(WINAPI*)(HDC, LPCWSTR, int, LPRECT, UINT);
+static DrawTextW_t DrawTextW_Original;
+int WINAPI DrawTextW_Hook(HDC dc, LPCWSTR s, int n, LPRECT rc, UINT f) {
+    ScopedTextColors sc(dc);
+    return DrawTextW_Original(dc, s, n, rc, f);
+}
+
+using DrawTextExW_t = int(WINAPI*)(HDC, LPWSTR, int, LPRECT, UINT, LPDRAWTEXTPARAMS);
+static DrawTextExW_t DrawTextExW_Original;
+int WINAPI DrawTextExW_Hook(HDC dc, LPWSTR s, int n, LPRECT rc, UINT f, LPDRAWTEXTPARAMS p) {
+    ScopedTextColors sc(dc);
+    return DrawTextExW_Original(dc, s, n, rc, f, p);
 }
 
 using GdiGradientFill_t = BOOL(WINAPI*)(HDC, PTRIVERTEX, ULONG, PVOID, ULONG, ULONG);
@@ -578,6 +598,21 @@ LRESULT CALLBACK OuterProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX ||
             (msg == WM_CTLCOLORSTATIC && ClassIs((HWND)lp, WC_EDITW)))
             return CtlColor(msg, wp, lp);
+        // Таблица (режим «Подробно»): NetSupport задаёт цвета строк через custom draw — затемняем их
+        if (msg == WM_NOTIFY && g_remap && lp) {
+            auto* hdr = (NMHDR*)lp;
+            if (hdr->code == NM_CUSTOMDRAW && ClassIs(hdr->hwndFrom, WC_LISTVIEWW)) {
+                LRESULT r = old ? CallWindowProcW(old, h, msg, wp, lp) : 0;
+                auto* cd = (NMLVCUSTOMDRAW*)lp;
+                DWORD st = cd->nmcd.dwDrawStage;
+                if (st == CDDS_ITEMPREPAINT || st == (CDDS_ITEMPREPAINT | CDDS_SUBITEM)) {
+                    if (cd->clrTextBk != CLR_DEFAULT && cd->clrTextBk != CLR_NONE) cd->clrTextBk = MapBg(cd->clrTextBk);
+                    if (cd->clrText != CLR_DEFAULT && cd->clrText != CLR_NONE) cd->clrText = MapText(cd->clrText);
+                    if (cd->clrFace != CLR_DEFAULT && cd->clrFace != CLR_NONE) cd->clrFace = MapBg(cd->clrFace);
+                }
+                return r;
+            }
+        }
     }
     if (msg == WM_NCDESTROY) RemovePropW(h, kOuterProp);
     return old ? CallWindowProcW(old, h, msg, wp, lp) : DefWindowProcW(h, msg, wp, lp);
@@ -721,6 +756,10 @@ LRESULT CALLBACK SubclassProc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR i
             }
             break;
         case WM_PAINT:
+            if (kind == K_LISTVIEW && g_active && !GetPropW(GetParent(h), kOuterProp)) {
+                EnsureOuter(GetParent(h));
+                InvalidateRect(h, nullptr, TRUE);
+            }
             if (kind == K_EDIT && g_active) {
                 if (!GetPropW(GetParent(h), kOuterProp)) EnsureOuter(GetParent(h));
                 RECT upd;
@@ -878,6 +917,8 @@ BOOL Wh_ModInit() {
         Wh_SetFunctionHook((void*)ExtTextOutA, (void*)ExtTextOutA_Hook, (void**)&ExtTextOutA_Original);
         Wh_SetFunctionHook((void*)TextOutW, (void*)TextOutW_Hook, (void**)&TextOutW_Original);
         Wh_SetFunctionHook((void*)TextOutA, (void*)TextOutA_Hook, (void**)&TextOutA_Original);
+        Wh_SetFunctionHook((void*)DrawTextW, (void*)DrawTextW_Hook, (void**)&DrawTextW_Original);
+        Wh_SetFunctionHook((void*)DrawTextExW, (void*)DrawTextExW_Hook, (void**)&DrawTextExW_Original);
         if (HMODULE gdi = GetModuleHandleW(L"gdi32.dll"))
             HookExport(gdi, "GdiGradientFill", (void*)GdiGradientFill_Hook, &GdiGradientFill_Original);
         if (HMODULE kb = GetModuleHandleW(L"kernelbase.dll"))

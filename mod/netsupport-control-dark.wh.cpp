@@ -2,7 +2,7 @@
 // @id              netsupport-control-dark
 // @name            NetSupport Control Dark Mode
 // @description     Тёмная тема для NetSupport Manager Control (PCICTLUI.EXE)
-// @version         1.7
+// @version         1.8
 // @author          LukaManstein
 // @include         PCICTLUI.EXE
 // @compilerOptions -luxtheme -ldwmapi -lcomctl32 -lgdi32

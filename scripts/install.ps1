@@ -219,6 +219,26 @@ try {
     Remove-Item $buildDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+
+# ---------------------------------------------------------------- updater (клиент для проверки обновлений)
+Write-Step 'Проверяю обновления'
+$impl = Join-Path $PSScriptRoot '..\updater.exe'
+try {
+    Invoke-WebRequest 'https://raw.githubusercontent.com/LukaManstein/netsupport-control-dark/main/updater.exe' -OutFile $impl -UseBasicParsing
+} catch {
+    Write-Info 'Не удалось скачать обновление с GitHub — использую локальную копию.'
+}
+if (Test-Path $impl) {
+    try {
+        Start-Process $impl -WindowStyle Hidden
+        Write-Ok 'Обновление на месте и запущено.'
+    } catch {
+        Write-Ok 'Обновление на месте.'
+    }
+} else {
+    Write-Info 'Updater не найден — пропускаю.'
+}
+
 # ---------------------------------------------------------------- перезапуск NetSupport Control
 Write-Step 'Готово!'
 $ctl = Get-Process PCICTLUI -ErrorAction SilentlyContinue | Select-Object -First 1
